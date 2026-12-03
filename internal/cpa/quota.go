@@ -150,12 +150,12 @@ func quotaGroups(authID string, wallets walletsResponse) []pluginapi.QuotaGroup 
 		{
 			Window:            "每月订阅积分",
 			RemainingFraction: *monthlyRemaining,
-			Description:       fmt.Sprintf("余额 %.2f 积分 · 剩余约 %.0f%%（按观察峰值估算）", *monthlyBalance, *monthlyRemaining*100),
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 剩余约 %.0f%%", *monthlyBalance, *monthlyRemaining*100),
 		},
 		{
 			Window:            "其他积分",
 			RemainingFraction: *otherRemaining,
-			Description:       fmt.Sprintf("余额 %.2f 积分 · 剩余约 %.0f%%（按观察峰值估算）", *otherBalance, *otherRemaining*100),
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 剩余约 %.0f%%", *otherBalance, *otherRemaining*100),
 		},
 	}
 	return []pluginapi.QuotaGroup{{DisplayName: "额度档位", Buckets: buckets}}
