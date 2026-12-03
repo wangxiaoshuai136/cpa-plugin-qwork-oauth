@@ -13,7 +13,7 @@ import (
 
 const ProviderID = "qwenwork"
 
-var Version = "0.2.2"
+var Version = "0.2.3"
 
 type HostCallFunc func(method string, payload []byte) ([]byte, error)
 
@@ -158,7 +158,7 @@ func (p *Plugin) handleRegister(raw []byte) (any, error) {
 		Metadata: pluginapi.Metadata{
 			Name:             "QWork OAuth",
 			Version:          Version,
-			Author:           "王小帅",
+			Author:           "wangxiaoshuai136",
 			GitHubRepository: "https://github.com/wangxiaoshuai136/cpa-plugin-qwork-oauth",
 			Logo:             "https://raw.githubusercontent.com/wangxiaoshuai136/cpa-plugin-qwork-oauth/main/assets/icon.png?v=2",
 			ConfigFields: []pluginapi.ConfigField{
