@@ -101,6 +101,7 @@ func (p *Plugin) handleQuotaFetch(raw []byte) (any, error) {
 	return pluginapi.QuotaFetchResponse{
 		Subscription: &pluginapi.QuotaSubscription{Plan: planName, TierName: planName},
 		Summary:      quotaSummary(acct, wallets),
+		Groups:       quotaGroups(wallets),
 	}, nil
 }
 
@@ -121,24 +122,39 @@ func walletQuotaShares(wallets walletsResponse) (monthly, longterm *float64) {
 }
 
 func quotaSummary(acct accountContext, wallets walletsResponse) []pluginapi.QuotaMetric {
-	summary := make([]pluginapi.QuotaMetric, 0, 5)
-	appendPoints := func(key, label string, balance, share *float64) {
+	summary := make([]pluginapi.QuotaMetric, 0, 3)
+	appendPoints := func(key, label string, balance *float64) {
 		if balance == nil {
 			return
 		}
-		unit := "积分"
-		if share != nil {
-			unit = fmt.Sprintf("积分 · 占两档余额 %.2f%%", *share)
-		}
 		summary = append(summary, pluginapi.QuotaMetric{
-			Key: key, Label: label, Value: math.Round(*balance*100) / 100, Unit: unit, Format: "number",
+			Key: key, Label: label, Value: math.Round(*balance*100) / 100, Unit: "积分", Format: "number",
 		})
 	}
-	monthlyShare, longtermShare := walletQuotaShares(wallets)
-	appendPoints("monthly", "月度额度", wallets.Data.MonthlyCredits.TotalBalance, monthlyShare)
-	appendPoints("longterm", "长期额度", wallets.Data.LongtermCredits.TotalBalance, longtermShare)
-	appendPoints("remaining", "可用总额", acct.Data.Quota.Remaining, nil)
-	appendPoints("total", "总额度", acct.Data.Quota.Total, nil)
-	appendPoints("daily", "每日额度", wallets.Data.DailyCredits.TotalBalance, nil)
+	appendPoints("remaining", "可用总额", acct.Data.Quota.Remaining)
+	appendPoints("total", "总额度", acct.Data.Quota.Total)
+	appendPoints("daily", "每日额度", wallets.Data.DailyCredits.TotalBalance)
 	return summary
+}
+
+func quotaGroups(wallets walletsResponse) []pluginapi.QuotaGroup {
+	monthlyShare, longtermShare := walletQuotaShares(wallets)
+	if monthlyShare == nil || longtermShare == nil {
+		return nil
+	}
+	monthlyBalance := wallets.Data.MonthlyCredits.TotalBalance
+	longtermBalance := wallets.Data.LongtermCredits.TotalBalance
+	buckets := []pluginapi.QuotaBucket{
+		{
+			Window:            "月度额度",
+			RemainingFraction: *monthlyShare / 100,
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.2f%%", *monthlyBalance, *monthlyShare),
+		},
+		{
+			Window:            "长期额度",
+			RemainingFraction: *longtermShare / 100,
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.2f%%", *longtermBalance, *longtermShare),
+		},
+	}
+	return []pluginapi.QuotaGroup{{DisplayName: "额度档位", Buckets: buckets}}
 }

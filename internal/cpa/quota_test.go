@@ -3,6 +3,7 @@ package cpa
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,59 +12,66 @@ import (
 	"github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginapi"
 )
 
+type quotaBucketExpectation struct {
+	window      string
+	description string
+	fraction    float64
+}
+
 func TestQuotaFetchWalletShares(t *testing.T) {
 	testCases := []struct {
 		name         string
 		account      string
 		wallets      string
 		walletStatus int
-		want         []pluginapi.QuotaMetric
+		wantSummary  []pluginapi.QuotaMetric
+		wantBuckets  []quotaBucketExpectation
 	}{
 		{
-			name:    "free plan shows both shares and account balance without total capacity",
+			name:    "free plan shows progress buckets and account balance without total capacity",
 			account: `{"data":{"quota":{"remaining":2075.1254,"total":null,"used":null}}}`,
 			wallets: `{"data":{"monthly_credits":{"total_balance":100},"longterm_credits":{"total_balance":1975.1254},"daily_credits":{"total_balance":0}}}`,
-			want: []pluginapi.QuotaMetric{
-				{Key: "monthly", Label: "月度额度", Value: 100, Unit: "积分 · 占两档余额 4.82%", Format: "number"},
-				{Key: "longterm", Label: "长期额度", Value: 1975.13, Unit: "积分 · 占两档余额 95.18%", Format: "number"},
+			wantSummary: []pluginapi.QuotaMetric{
 				{Key: "remaining", Label: "可用总额", Value: 2075.13, Unit: "积分", Format: "number"},
 				{Key: "daily", Label: "每日额度", Value: 0, Unit: "积分", Format: "number"},
 			},
-		},
-		{
-			name:    "known zero is distinct from missing",
-			account: `{"data":{"quota":{"remaining":100,"total":150}}}`,
-			wallets: `{"data":{"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":100}}}`,
-			want: []pluginapi.QuotaMetric{
-				{Key: "monthly", Label: "月度额度", Value: 0, Unit: "积分 · 占两档余额 0.00%", Format: "number"},
-				{Key: "longterm", Label: "长期额度", Value: 100, Unit: "积分 · 占两档余额 100.00%", Format: "number"},
-				{Key: "remaining", Label: "可用总额", Value: 100, Unit: "积分", Format: "number"},
-				{Key: "total", Label: "总额度", Value: 150, Unit: "积分", Format: "number"},
+			wantBuckets: []quotaBucketExpectation{
+				{window: "月度额度", description: "余额 100.00 积分 · 占两档余额 4.82%", fraction: 4.82 / 100},
+				{window: "长期额度", description: "余额 1975.13 积分 · 占两档余额 95.18%", fraction: 95.18 / 100},
 			},
 		},
 		{
-			name:    "zero denominator has no percentage",
+			name:    "known zero still has a zero progress bucket",
+			account: `{"data":{"quota":{"remaining":100,"total":150}}}`,
+			wallets: `{"data":{"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":100}}}`,
+			wantSummary: []pluginapi.QuotaMetric{
+				{Key: "remaining", Label: "可用总额", Value: 100, Unit: "积分", Format: "number"},
+				{Key: "total", Label: "总额度", Value: 150, Unit: "积分", Format: "number"},
+			},
+			wantBuckets: []quotaBucketExpectation{
+				{window: "月度额度", description: "余额 0.00 积分 · 占两档余额 0.00%", fraction: 0},
+				{window: "长期额度", description: "余额 100.00 积分 · 占两档余额 100.00%", fraction: 1},
+			},
+		},
+		{
+			name:    "zero denominator has no progress buckets",
 			account: `{"data":{"quota":{"remaining":0}}}`,
 			wallets: `{"data":{"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":0}}}`,
-			want: []pluginapi.QuotaMetric{
-				{Key: "monthly", Label: "月度额度", Value: 0, Unit: "积分", Format: "number"},
-				{Key: "longterm", Label: "长期额度", Value: 0, Unit: "积分", Format: "number"},
+			wantSummary: []pluginapi.QuotaMetric{
 				{Key: "remaining", Label: "可用总额", Value: 0, Unit: "积分", Format: "number"},
 			},
 		},
 		{
-			name:    "missing wallet has no percentage",
-			account: `{"data":{"quota":{}}}`,
-			wallets: `{"data":{"monthly_credits":{"total_balance":null},"longterm_credits":{"total_balance":10}}}`,
-			want: []pluginapi.QuotaMetric{
-				{Key: "longterm", Label: "长期额度", Value: 10, Unit: "积分", Format: "number"},
-			},
+			name:        "missing wallet has no progress buckets",
+			account:     `{"data":{"quota":{}}}`,
+			wallets:     `{"data":{"monthly_credits":{"total_balance":null},"longterm_credits":{"total_balance":10}}}`,
+			wantSummary: []pluginapi.QuotaMetric{},
 		},
 		{
 			name:         "wallet request failure preserves account balance",
 			account:      `{"data":{"quota":{"remaining":30}}}`,
 			walletStatus: http.StatusBadGateway,
-			want: []pluginapi.QuotaMetric{
+			wantSummary: []pluginapi.QuotaMetric{
 				{Key: "remaining", Label: "可用总额", Value: 30, Unit: "积分", Format: "number"},
 			},
 		},
@@ -98,8 +106,23 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 				t.Fatal(err)
 			}
 			quota := result.(pluginapi.QuotaFetchResponse)
-			if len(quota.Groups) != 0 || !reflect.DeepEqual(quota.Summary, testCase.want) {
-				t.Fatalf("unexpected quota: %+v; want metrics %+v", quota, testCase.want)
+			if !reflect.DeepEqual(quota.Summary, testCase.wantSummary) {
+				t.Fatalf("unexpected summary: %+v; want %+v", quota.Summary, testCase.wantSummary)
+			}
+			if len(testCase.wantBuckets) == 0 {
+				if len(quota.Groups) != 0 {
+					t.Fatalf("unexpected quota groups: %+v", quota.Groups)
+				}
+				return
+			}
+			if len(quota.Groups) != 1 || quota.Groups[0].DisplayName != "额度档位" || len(quota.Groups[0].Buckets) != len(testCase.wantBuckets) {
+				t.Fatalf("unexpected quota groups: %+v", quota.Groups)
+			}
+			for index, want := range testCase.wantBuckets {
+				bucket := quota.Groups[0].Buckets[index]
+				if bucket.Window != want.window || bucket.Description != want.description || math.Abs(bucket.RemainingFraction-want.fraction) > 1e-9 {
+					t.Fatalf("bucket %d = %+v; want %+v", index, bucket, want)
+				}
 			}
 		})
 	}
