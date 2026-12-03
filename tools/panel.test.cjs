@@ -101,8 +101,8 @@ test('manual entry overrides a rejected host key and renders balances', async ()
   assert.equal(panel.element('key').value, '');
   assert.equal(panel.element('quota').textContent, '75.5');
   assert.equal(panel.element('monthly').textContent, '0');
-  assert.equal(panel.element('monthlyShare').textContent, '占两档余额 0%');
-  assert.equal(panel.element('longShare').textContent, '占两档余额 100%');
+  assert.equal(panel.element('monthlyShare').textContent, '剩余约 0%');
+  assert.equal(panel.element('longShare').textContent, '剩余约 100%');
   assert.equal(panel.element('daily').textContent, '—');
   assert.equal(panel.element('status').textContent, '正常');
 });
