@@ -105,20 +105,20 @@ func (p *Plugin) handleQuotaFetch(raw []byte) (any, error) {
 	}, nil
 }
 
-func walletQuotaShares(wallets walletsResponse) (monthly, longterm *float64) {
+func walletQuotaShares(wallets walletsResponse) (monthly, other *float64) {
 	monthlyBalance := wallets.Data.MonthlyCredits.TotalBalance
-	longtermBalance := wallets.Data.LongtermCredits.TotalBalance
-	if monthlyBalance == nil || longtermBalance == nil || *monthlyBalance < 0 || *longtermBalance < 0 {
+	otherBalance := wallets.Data.LongtermCredits.TotalBalance
+	if monthlyBalance == nil || otherBalance == nil || *monthlyBalance < 0 || *otherBalance < 0 {
 		return nil, nil
 	}
-	twoTierBalance := *monthlyBalance + *longtermBalance
+	twoTierBalance := *monthlyBalance + *otherBalance
 	if twoTierBalance <= 0 {
 		return nil, nil
 	}
 	monthlyBasisPoints := math.Round(*monthlyBalance / twoTierBalance * 10000)
 	monthlyShare := monthlyBasisPoints / 100
-	longtermShare := (10000 - monthlyBasisPoints) / 100
-	return &monthlyShare, &longtermShare
+	otherShare := (10000 - monthlyBasisPoints) / 100
+	return &monthlyShare, &otherShare
 }
 
 func quotaSummary(acct accountContext, wallets walletsResponse) []pluginapi.QuotaMetric {
@@ -138,22 +138,24 @@ func quotaSummary(acct accountContext, wallets walletsResponse) []pluginapi.Quot
 }
 
 func quotaGroups(wallets walletsResponse) []pluginapi.QuotaGroup {
-	monthlyShare, longtermShare := walletQuotaShares(wallets)
-	if monthlyShare == nil || longtermShare == nil {
+	monthlyShare, otherShare := walletQuotaShares(wallets)
+	if monthlyShare == nil || otherShare == nil {
 		return nil
 	}
 	monthlyBalance := wallets.Data.MonthlyCredits.TotalBalance
-	longtermBalance := wallets.Data.LongtermCredits.TotalBalance
+	otherBalance := wallets.Data.LongtermCredits.TotalBalance
+	monthlyPercent := math.Round(*monthlyShare)
+	otherPercent := 100 - monthlyPercent
 	buckets := []pluginapi.QuotaBucket{
 		{
-			Window:            "月度额度",
-			RemainingFraction: *monthlyShare / 100,
-			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.2f%%", *monthlyBalance, *monthlyShare),
+			Window:            "每月订阅积分",
+			RemainingFraction: monthlyPercent / 100,
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.0f%%", *monthlyBalance, monthlyPercent),
 		},
 		{
-			Window:            "长期额度",
-			RemainingFraction: *longtermShare / 100,
-			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.2f%%", *longtermBalance, *longtermShare),
+			Window:            "其他积分",
+			RemainingFraction: otherPercent / 100,
+			Description:       fmt.Sprintf("余额 %.2f 积分 · 占两档余额 %.0f%%", *otherBalance, otherPercent),
 		},
 	}
 	return []pluginapi.QuotaGroup{{DisplayName: "额度档位", Buckets: buckets}}

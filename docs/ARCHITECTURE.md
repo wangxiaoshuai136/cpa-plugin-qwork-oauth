@@ -66,7 +66,7 @@ executor.request
 | 指标 | 来源 | 说明 |
 |---|---|---|
 | 可用总额和总额度 | `/api/v1/adapter/user/account-context?include=quota` | 分别取 `quota.remaining` 和 `quota.total`，缺失的值留空 |
-| 月度和长期额度 | `/api/v1/adapter/user/wallets` | 各档余额除以两档合计余额得到余额占比，作为额度桶的 `remainingFraction` 返回，用于进度条 |
+| 每月订阅积分和其他积分 | `/api/v1/adapter/user/wallets` | `monthly_credits` 是每月订阅积分，`longterm_credits` 对应客户端的“其他积分”。两档余额除以合计余额得到占比，四舍五入为整数百分比后作为额度桶的 `remainingFraction` 返回 |
 | 每日额度 | `/api/v1/adapter/user/wallets` | 单独显示余额 |
 
 个人免费版 `quota.total/used` 为 `null`，各档上限不可用。钱包字段缺失或两档余额均为零时，省略余额占比。

@@ -36,8 +36,8 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 				{Key: "daily", Label: "每日额度", Value: 0, Unit: "积分", Format: "number"},
 			},
 			wantBuckets: []quotaBucketExpectation{
-				{window: "月度额度", description: "余额 100.00 积分 · 占两档余额 4.82%", fraction: 4.82 / 100},
-				{window: "长期额度", description: "余额 1975.13 积分 · 占两档余额 95.18%", fraction: 95.18 / 100},
+				{window: "每月订阅积分", description: "余额 100.00 积分 · 占两档余额 5%", fraction: 0.05},
+				{window: "其他积分", description: "余额 1975.13 积分 · 占两档余额 95%", fraction: 0.95},
 			},
 		},
 		{
@@ -49,8 +49,8 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 				{Key: "total", Label: "总额度", Value: 150, Unit: "积分", Format: "number"},
 			},
 			wantBuckets: []quotaBucketExpectation{
-				{window: "月度额度", description: "余额 0.00 积分 · 占两档余额 0.00%", fraction: 0},
-				{window: "长期额度", description: "余额 100.00 积分 · 占两档余额 100.00%", fraction: 1},
+				{window: "每月订阅积分", description: "余额 0.00 积分 · 占两档余额 0%", fraction: 0},
+				{window: "其他积分", description: "余额 100.00 积分 · 占两档余额 100%", fraction: 1},
 			},
 		},
 		{

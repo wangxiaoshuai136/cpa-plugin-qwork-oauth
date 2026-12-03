@@ -155,8 +155,8 @@ button{background:#1a2335;color:var(--text);border:1px solid var(--line);border-
 </form>
 <div class="cards">
   <div class="card"><div class="label">总剩余额度</div><div class="value" id="quota">—</div></div>
-  <div class="card"><div class="label">月度额度</div><div class="value" id="monthly">—</div><div class="label" id="monthlyShare"></div></div>
-  <div class="card"><div class="label">长期额度</div><div class="value" id="long">—</div><div class="label" id="longShare"></div></div>
+  <div class="card"><div class="label">每月订阅积分</div><div class="value" id="monthly">—</div><div class="label" id="monthlyShare"></div></div>
+  <div class="card"><div class="label">其他积分</div><div class="value" id="long">—</div><div class="label" id="longShare"></div></div>
   <div class="card"><div class="label">每日额度</div><div class="value" id="daily">—</div></div>
 </div>
 <div class="card"><div class="label">账号</div><div id="account" style="margin-top:6px">—</div><div class="muted" id="meta" style="font-size:12px"></div></div>
