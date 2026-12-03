@@ -126,6 +126,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -135,9 +136,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          set -euo pipefail
+          awk -v version="${RELEASE_TAG#v}" '
+            /^## / {
+              if (found) exit
+              heading = $2
+              sub(/^v/, "", heading)
+              found = heading == version
+              next
+            }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            printf 'No CHANGELOG.md entry for %s\n' "$RELEASE_TAG" >&2
+            exit 1
+          fi
           cd artifacts
           sha256sum *.zip > checksums.txt
           gh release create "$RELEASE_TAG" *.zip checksums.txt \
             --title "$RELEASE_TAG - QWork OAuth" \
-            --notes "QWork (千问办公) native CLIProxyAPI plugin release." \
+            --target "$GITHUB_SHA" \
+            --notes-file ../release-notes.md \
             -R "${{ github.repository }}"
