@@ -27,8 +27,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { goos: darwin, goarch: amd64, os: macos-latest, ext: .dylib }
-          - { goos: darwin, goarch: arm64, os: macos-latest, ext: .dylib }
+          - { goos: darwin, goarch: amd64, os: macos-15, ext: .dylib }
+          - { goos: darwin, goarch: arm64, os: macos-15, ext: .dylib }
           - { goos: linux, goarch: amd64, os: ubuntu-24.04, ext: .so }
           - { goos: linux, goarch: arm64, os: ubuntu-24.04, ext: .so }
           - { goos: windows, goarch: amd64, os: ubuntu-24.04, ext: .dll }
