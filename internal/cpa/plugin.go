@@ -13,7 +13,7 @@ import (
 
 const ProviderID = "qwenwork"
 
-var Version = "0.2.5"
+var Version = "0.2.6"
 
 type HostCallFunc func(method string, payload []byte) ([]byte, error)
 
@@ -184,16 +184,3 @@ func (p *Plugin) handleModelStatic(raw []byte) (any, error) {
 	prefix := strings.Trim(strings.TrimSpace(p.Config().ModelPrefix), "/")
 	return pluginapi.ModelResponse{Provider: ProviderID, Models: StaticModels(prefix)}, nil
 }
-
-
-
-
-
-
-
-
-
-
-
-
-

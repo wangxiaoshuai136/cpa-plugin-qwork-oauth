@@ -121,7 +121,11 @@ func (p *Plugin) handlePanelState() (any, error) {
 			st.Monthly = wallets.Data.MonthlyCredits.TotalBalance
 			st.Long = wallets.Data.LongtermCredits.TotalBalance
 			st.Daily = wallets.Data.DailyCredits.TotalBalance
-			st.MonthlyShare, st.LongShare = walletQuotaShares(wallets)
+			authID := ""
+			if doc != nil {
+				authID = doc.AccountID
+			}
+			st.MonthlyShare, st.LongShare = walletRemaining(authID, wallets)
 		}
 	}
 	st.Models = len(StaticModels(strings.Trim(strings.TrimSpace(p.Config().ModelPrefix), "/")))
@@ -170,7 +174,7 @@ const keyInput=document.getElementById('key');
 const statusElement=document.getElementById('status');
 const numberFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
 const balanceText=value=>Number.isFinite(value)?numberFormat.format(value):'—';
-const shareText=value=>Number.isFinite(value)?('占两档余额 '+numberFormat.format(value)+'%'):'';
+const shareText=value=>Number.isFinite(value)?('剩余约 '+numberFormat.format(value)+'%'):'';
 function parseStoredKey(value){
   if(!value) return '';
   const raw=value.trim();

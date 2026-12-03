@@ -6,6 +6,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -36,8 +38,8 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 				{Key: "daily", Label: "每日额度", Value: 0, Unit: "积分", Format: "number"},
 			},
 			wantBuckets: []quotaBucketExpectation{
-				{window: "每月订阅积分", description: "余额 100.00 积分 · 占两档余额 5%", fraction: 0.05},
-				{window: "其他积分", description: "余额 1975.13 积分 · 占两档余额 95%", fraction: 0.95},
+				{window: "每月订阅积分", description: "余额 100.00 积分 · 剩余约 100%（按观察峰值估算）", fraction: 1},
+				{window: "其他积分", description: "余额 1975.13 积分 · 剩余约 99%（按观察峰值估算）", fraction: 0.9876},
 			},
 		},
 		{
@@ -49,16 +51,20 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 				{Key: "total", Label: "总额度", Value: 150, Unit: "积分", Format: "number"},
 			},
 			wantBuckets: []quotaBucketExpectation{
-				{window: "每月订阅积分", description: "余额 0.00 积分 · 占两档余额 0%", fraction: 0},
-				{window: "其他积分", description: "余额 100.00 积分 · 占两档余额 100%", fraction: 1},
+				{window: "每月订阅积分", description: "余额 0.00 积分 · 剩余约 0%（按观察峰值估算）", fraction: 0},
+				{window: "其他积分", description: "余额 100.00 积分 · 剩余约 5%（按观察峰值估算）", fraction: 0.05},
 			},
 		},
 		{
-			name:    "zero denominator has no progress buckets",
+			name:    "zero balances still show zero progress buckets",
 			account: `{"data":{"quota":{"remaining":0}}}`,
 			wallets: `{"data":{"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":0}}}`,
 			wantSummary: []pluginapi.QuotaMetric{
 				{Key: "remaining", Label: "可用总额", Value: 0, Unit: "积分", Format: "number"},
+			},
+			wantBuckets: []quotaBucketExpectation{
+				{window: "每月订阅积分", description: "余额 0.00 积分 · 剩余约 0%（按观察峰值估算）", fraction: 0},
+				{window: "其他积分", description: "余额 0.00 积分 · 剩余约 0%（按观察峰值估算）", fraction: 0},
 			},
 		},
 		{
@@ -78,6 +84,17 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
+			cacheDir := t.TempDir()
+			t.Setenv("LOCALAPPDATA", cacheDir)
+			t.Setenv("XDG_CACHE_HOME", cacheDir)
+			t.Setenv("HOME", cacheDir)
+			baselineDir := filepath.Join(cacheDir, "cpa-plugin-qwenwork")
+			if err := os.MkdirAll(baselineDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(baselineDir, "quota-baseline.json"), []byte(`{"peaks":{"fixture:月度":100,"fixture:长期":2000}}`), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				switch request.URL.Path {
 				case "/api/v1/adapter/user/account-context":
