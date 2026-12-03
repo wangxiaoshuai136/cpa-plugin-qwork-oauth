@@ -65,11 +65,11 @@ executor.request
 
 | 指标 | 来源 | 说明 |
 |---|---|---|
-| 总额度百分比 | `/api/v2/quota/usage.total_usage_percentage` | 真实已用百分比，剩余 = 1 − used% |
-| 剩余额度 | `/api/v1/adapter/user/account-context?include=quota` | `quota.remaining` |
-| 月度/长期/每日 | `/api/v1/adapter/user/wallets` | 只有余额，没有上限字段 |
+| 可用总额和总额度 | `/api/v1/adapter/user/account-context?include=quota` | 分别取 `quota.remaining` 和 `quota.total`，缺失的值留空 |
+| 月度和长期额度 | `/api/v1/adapter/user/wallets` | 各档余额除以两档合计余额得到余额占比 |
+| 每日额度 | `/api/v1/adapter/user/wallets` | 单独显示余额 |
 
-个人免费版 `quota.total/used` 为 `null`，`/user/balance` 也只返回余额，因此月度/长期/每日不做百分比。
+个人免费版 `quota.total/used` 为 `null`，各档上限不可用。钱包字段缺失或两档余额均为零时，省略余额占比。
 
 ## 6. 管理面板
 

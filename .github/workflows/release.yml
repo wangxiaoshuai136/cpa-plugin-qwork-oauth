@@ -2,6 +2,8 @@ name: Release
 
 on:
   push:
+    branches:
+      - "WenPaul/qwenwork-test-*"
     tags:
       - "v*"
   workflow_dispatch:
@@ -12,7 +14,7 @@ on:
         default: "v0.2.0"
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   PLUGIN_ID: qwenwork
@@ -56,22 +58,41 @@ jobs:
       - name: Determine version
         id: ver
         shell: bash
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
-          RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          RAW_TAG="${REQUESTED_TAG:-$GITHUB_REF_NAME}"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == branch ]]; then
+            RAW_TAG="v${GITHUB_REF_NAME#WenPaul/qwenwork-test-}"
+          fi
+          if [[ ! "$RAW_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
+            printf 'Invalid plugin version: %s\n' "$RAW_TAG" >&2
+            exit 1
+          fi
           echo "version=${RAW_TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Test native targets
         if: (matrix.goos == 'darwin' && matrix.goarch == 'arm64') || (matrix.goos == 'linux' && matrix.goarch == 'amd64')
         run: go test ./...
 
+      - uses: actions/setup-node@v4
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        with:
+          node-version: '24'
+
+      - name: Test plugin panel
+        if: matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: node --test tools/panel.test.cjs
+
       - name: Build dynamic library & package zip
         shell: bash
+        env:
+          PLUGIN_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p out
           LIB_NAME="${PLUGIN_ID}${{ matrix.ext }}"
-          ZIP_NAME="${PLUGIN_ID}_${{ steps.ver.outputs.version }}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
+          ZIP_NAME="${PLUGIN_ID}_${PLUGIN_VERSION}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
           export CGO_ENABLED=1 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
           if [ "${{ matrix.goos }}" = "darwin" ]; then
             export MACOSX_DEPLOYMENT_TARGET="13.0"
@@ -85,7 +106,9 @@ jobs:
           elif [ "${{ matrix.goos }}" = "windows" ] && [ "${{ matrix.goarch }}" = "arm64" ]; then
             export CC="aarch64-w64-mingw32-gcc"
           fi
-          go build -buildmode=c-shared -trimpath -ldflags="-s -w" -o "out/${LIB_NAME}" ./cmd/qwenwork-plugin
+          go build -buildmode=c-shared -trimpath \
+            -ldflags="-s -w -X github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/cpa.Version=${PLUGIN_VERSION}" \
+            -o "out/${LIB_NAME}" ./cmd/qwenwork-plugin
           (cd out && zip -j "../${ZIP_NAME}" "${LIB_NAME}")
           rm -f out/*.h
 
@@ -97,8 +120,11 @@ jobs:
 
   release:
     name: Publish GitHub Release
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -107,11 +133,11 @@ jobs:
       - name: Checksums & release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           cd artifacts
           sha256sum *.zip > checksums.txt
-          TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          gh release create "$TAG" *.zip checksums.txt \
-            --title "$TAG - QWork OAuth" \
+          gh release create "$RELEASE_TAG" *.zip checksums.txt \
+            --title "$RELEASE_TAG - QWork OAuth" \
             --notes "QWork (千问办公) native CLIProxyAPI plugin release." \
             -R "${{ github.repository }}"

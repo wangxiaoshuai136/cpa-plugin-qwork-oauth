@@ -33,7 +33,7 @@
 | `model_provider` | 14 个原生模型，默认 `qwenwork/` 前缀，避免与内置渠道重名 |
 | `auth_provider` | OAuth 设备码登录（PKCE）+ 本机客户端登录态导入，支持多账号 |
 | `executor` | `chat-completions`：SSE 流式、工具调用、图片输入 |
-| `quota_provider` | 套餐与额度：真实用量百分比 + 月度/长期/每日余额 |
+| `quota_provider` | 套餐与额度：可用总额、月度和长期余额占比、每日余额 |
 | `management_api` | 静态面板页 + 鉴权数据接口 `/v0/management/qwenwork/api/state` |
 
 Responses 与 Anthropic Messages 由 CPA 内核转换，插件只实现 `chat-completions`。
@@ -129,9 +129,9 @@ plugins:
 
 ## 额度
 
-- **总额度**：`GET /api/v2/quota/usage` 的 `total_usage_percentage`，进度条为真实剩余比例；
-- **月度 / 长期 / 每日**：来自 `/api/v1/adapter/user/wallets` 的余额；
-- 个人免费版上游不提供月度/长期上限，因此这几项只显示余额，不伪造百分比。
+- **可用总额**取自账户接口的 `quota.remaining`。账户接口同时提供 `quota.total` 时，也显示总额度。
+- **月度和长期额度**分别显示钱包余额及其占两档合计余额的比例。两档余额齐全且合计大于零时才显示百分比。
+- **每日额度**单独显示余额。个人免费版上游未提供两档上限，各档已用和剩余容量百分比无法计算。
 
 ## 管理面板
 

@@ -87,18 +87,15 @@ type panelState struct {
 		ID   string `json:"id"`
 		Kind string `json:"kind"`
 	} `json:"account"`
-	Plan    string  `json:"plan"`
-	Quota   float64 `json:"quota"`
-	UsedPct float64 `json:"usedPct"`
-	Monthly float64 `json:"monthly"`
-	Long    float64 `json:"longterm"`
-	Daily   float64 `json:"daily"`
-	Models  int     `json:"models"`
-	Error   string  `json:"error,omitempty"`
-}
-
-func round2(v float64) float64 {
-	return float64(int64(v*100+0.5)) / 100
+	Plan         string   `json:"plan"`
+	Quota        *float64 `json:"quota"`
+	Monthly      *float64 `json:"monthly"`
+	MonthlyShare *float64 `json:"monthlyShare"`
+	Long         *float64 `json:"longterm"`
+	LongShare    *float64 `json:"longtermShare"`
+	Daily        *float64 `json:"daily"`
+	Models       int      `json:"models"`
+	Error        string   `json:"error,omitempty"`
 }
 
 func (p *Plugin) handlePanelState() (any, error) {
@@ -120,13 +117,11 @@ func (p *Plugin) handlePanelState() (any, error) {
 			st.Error = e.Error()
 		} else {
 			st.Plan = acct.Data.Plan.Name
-			st.Quota = round2(acct.Data.Quota.Remaining)
-			st.Monthly = round2(wallets.Data.MonthlyCredits.TotalBalance)
-			st.Long = round2(wallets.Data.LongtermCredits.TotalBalance)
-			st.Daily = round2(wallets.Data.DailyCredits.TotalBalance)
-			if pct, ok := fetchUsagePercentage(p, cred); ok {
-				st.UsedPct = round2(pct)
-			}
+			st.Quota = acct.Data.Quota.Remaining
+			st.Monthly = wallets.Data.MonthlyCredits.TotalBalance
+			st.Long = wallets.Data.LongtermCredits.TotalBalance
+			st.Daily = wallets.Data.DailyCredits.TotalBalance
+			st.MonthlyShare, st.LongShare = walletQuotaShares(wallets)
 		}
 	}
 	st.Models = len(StaticModels(strings.Trim(strings.TrimSpace(p.Config().ModelPrefix), "/")))
@@ -153,15 +148,15 @@ button{background:#1a2335;color:var(--text);border:1px solid var(--line);border-
 @media(max-width:720px){.cards{grid-template-columns:1fr 1fr}}
 </style></head><body><div class="wrap">
 <h1>千问办公</h1>
-<div id="auth" class="card" style="display:none;margin-bottom:14px">
-  <div class="label">管理密钥</div>
-  <div style="display:flex;gap:8px;margin-top:8px"><input id="key" placeholder="粘贴 CPA 管理密钥"><button onclick="saveKey()">确定</button></div>
+<form id="auth" class="card" style="display:none;margin-bottom:14px">
+  <label class="label" for="key">管理密钥</label>
+  <div style="display:flex;gap:8px;margin-top:8px"><input id="key" type="password" placeholder="粘贴 CPA 管理密钥" required><button type="submit">确定</button></div>
   <p class="muted" style="font-size:12px">数据通过 /v0/management/qwenwork/api/state 读取，需要管理密钥。</p>
-</div>
+</form>
 <div class="cards">
-  <div class="card"><div class="label">剩余额度</div><div class="value" id="quota">—</div></div>
-  <div class="card"><div class="label">月度额度</div><div class="value" id="monthly">—</div></div>
-  <div class="card"><div class="label">长期额度</div><div class="value" id="long">—</div></div>
+  <div class="card"><div class="label">总剩余额度</div><div class="value" id="quota">—</div></div>
+  <div class="card"><div class="label">月度额度</div><div class="value" id="monthly">—</div><div class="label" id="monthlyShare"></div></div>
+  <div class="card"><div class="label">长期额度</div><div class="value" id="long">—</div><div class="label" id="longShare"></div></div>
   <div class="card"><div class="label">每日额度</div><div class="value" id="daily">—</div></div>
 </div>
 <div class="card"><div class="label">账号</div><div id="account" style="margin-top:6px">—</div><div class="muted" id="meta" style="font-size:12px"></div></div>
@@ -169,31 +164,75 @@ button{background:#1a2335;color:var(--text);border:1px solid var(--line);border-
 </div>
 <script>
 const KEY_NAMES=['cli-proxy-auth','managementKey','management_key','management-key'];
+const MANUAL_KEY_NAME='qwenwork.managementKey';
+const authForm=document.getElementById('auth');
+const keyInput=document.getElementById('key');
+const statusElement=document.getElementById('status');
+const numberFormat=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+const balanceText=value=>Number.isFinite(value)?numberFormat.format(value):'—';
+const shareText=value=>Number.isFinite(value)?('占两档余额 '+numberFormat.format(value)+'%'):'';
+function parseStoredKey(value){
+  if(!value) return '';
+  const raw=value.trim();
+  let entry;
+  try{entry=JSON.parse(raw);}catch(e){
+    return raw.startsWith('{')||raw.startsWith('[')?'':raw;
+  }
+  if(typeof entry==='string') return entry.trim();
+  if(entry&&typeof entry==='object'){
+    for(const key of [entry.state?.managementKey,entry.managementKey,entry.management_key,entry.key,entry.token,entry.secret]){
+      if(typeof key==='string'&&key.trim()) return key.trim();
+    }
+    return '';
+  }
+  return raw;
+}
 function readStoredKey(){
-  for(const n of KEY_NAMES){
-    const v=localStorage.getItem(n)||sessionStorage.getItem(n);
-    if(!v) continue;
-    try{const o=JSON.parse(v);for(const k of ['managementKey','management_key','key','token','secret']) if(o&&o[k]) return String(o[k]);}catch(e){}
-    if(v.length<200) return v;
+  const manualKey=sessionStorage.getItem(MANUAL_KEY_NAME);
+  if(manualKey) return manualKey;
+  for(const name of KEY_NAMES){
+    const key=parseStoredKey(localStorage.getItem(name))||parseStoredKey(sessionStorage.getItem(name));
+    if(key) return key;
   }
   return '';
 }
-function saveKey(){const v=document.getElementById('key').value.trim(); if(v){sessionStorage.setItem('managementKey',v); load();}}
 async function load(){
-  let key=readStoredKey();
-  if(!key){document.getElementById('auth').style.display='block';document.getElementById('status').textContent='需要管理密钥';return;}
   try{
+    const key=readStoredKey();
+    if(!key){
+      authForm.style.display='block';
+      statusElement.textContent='需要管理密钥';
+      return;
+    }
+    authForm.style.display='none';
+    statusElement.textContent='加载中…';
     const r=await fetch('/v0/management/qwenwork/api/state',{headers:{Authorization:'Bearer '+key}});
-    if(r.status===401){document.getElementById('auth').style.display='block';document.getElementById('status').textContent='管理密钥无效';return;}
+    if(r.status===401){
+      sessionStorage.removeItem(MANUAL_KEY_NAME);
+      authForm.style.display='block';
+      statusElement.textContent='管理密钥无效';
+      return;
+    }
+    if(!r.ok) throw new Error('HTTP '+r.status);
     const d=await r.json();
-    document.getElementById('quota').textContent=d.quota??'—';
-    document.getElementById('monthly').textContent=d.monthly??'—';
-    document.getElementById('long').textContent=d.longterm??'—';
-    document.getElementById('daily').textContent=d.daily??'—';
+    document.getElementById('quota').textContent=balanceText(d.quota);
+    document.getElementById('monthly').textContent=balanceText(d.monthly);
+    document.getElementById('long').textContent=balanceText(d.longterm);
+    document.getElementById('daily').textContent=balanceText(d.daily);
+    document.getElementById('monthlyShare').textContent=shareText(d.monthlyShare);
+    document.getElementById('longShare').textContent=shareText(d.longtermShare);
     document.getElementById('account').textContent=(d.account&&d.account.name)||'—';
-    document.getElementById('meta').textContent='套餐 '+(d.plan||'—')+' · 认证 '+(d.account&&d.account.kind||'—')+' · 已用 '+(d.usedPct??0)+'% · '+(d.models||0)+' 个模型';
-    document.getElementById('status').textContent=d.error?('错误：'+d.error):'正常';
-  }catch(e){document.getElementById('status').textContent='请求失败：'+e;}
+    document.getElementById('meta').textContent='套餐 '+(d.plan||'—')+' · 认证 '+(d.account&&d.account.kind||'—')+' · '+(d.models||0)+' 个模型';
+    statusElement.textContent=d.error?('错误：'+d.error):'正常';
+  }catch(e){statusElement.textContent='请求失败：'+e.message;}
 }
+authForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  const key=keyInput.value.trim();
+  if(!key) return;
+  sessionStorage.setItem(MANUAL_KEY_NAME,key);
+  keyInput.value='';
+  return load();
+});
 load();
 </script></body></html>`

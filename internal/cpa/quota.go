@@ -6,8 +6,6 @@ import (
 	"io"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 
 	"github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginapi"
 )
@@ -19,33 +17,21 @@ type accountContext struct {
 			IsPersonal bool   `json:"is_personal_version"`
 		} `json:"plan"`
 		Quota struct {
-			Remaining float64 `json:"remaining"`
-			Exceeded  bool    `json:"exceeded"`
-			Total     float64 `json:"total"`
-			Used      float64 `json:"used"`
+			Remaining *float64 `json:"remaining"`
+			Total     *float64 `json:"total"`
 		} `json:"quota"`
 	} `json:"data"`
 }
 
-type walletInfo struct {
-	Balance float64 `json:"balance"`
-	ValidTo string  `json:"valid_to"`
+type walletBalance struct {
+	TotalBalance *float64 `json:"total_balance"`
 }
 
 type walletsResponse struct {
 	Data struct {
-		ActiveWallets struct {
-			Wallets []walletInfo `json:"wallets"`
-		} `json:"active_wallets"`
-		DailyCredits struct {
-			TotalBalance float64 `json:"total_balance"`
-		} `json:"daily_credits"`
-		LongtermCredits struct {
-			TotalBalance float64 `json:"total_balance"`
-		} `json:"longterm_credits"`
-		MonthlyCredits struct {
-			TotalBalance float64 `json:"total_balance"`
-		} `json:"monthly_credits"`
+		DailyCredits    walletBalance `json:"daily_credits"`
+		LongtermCredits walletBalance `json:"longterm_credits"`
+		MonthlyCredits  walletBalance `json:"monthly_credits"`
 	} `json:"data"`
 }
 
@@ -64,14 +50,11 @@ func fetchJSON(p *Plugin, cred *credential, url string, out any) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
 	return json.Unmarshal(body, out)
-}
-
-type quotaUsage struct {
-	UserType             string  `json:"user_type"`
-	TotalUsagePercentage float64 `json:"total_usage_percentage"`
-	IsQuotaExceeded      bool    `json:"is_quota_exceeded"`
 }
 
 func fetchQuotaData(p *Plugin, cred *credential) (accountContext, walletsResponse, error) {
@@ -80,16 +63,10 @@ func fetchQuotaData(p *Plugin, cred *credential) (accountContext, walletsRespons
 	if err := fetchJSON(p, cred, cred.origin+"/api/v1/adapter/user/account-context?include=user,plan,quota", &acct); err != nil {
 		return acct, wallets, fmt.Errorf("查询账户失败: %w", err)
 	}
-	_ = fetchJSON(p, cred, cred.origin+"/api/v1/adapter/user/wallets", &wallets)
-	return acct, wallets, nil
-}
-
-func fetchUsagePercentage(p *Plugin, cred *credential) (float64, bool) {
-	var u quotaUsage
-	if err := fetchJSON(p, cred, cred.origin+"/api/v2/quota/usage", &u); err != nil {
-		return 0, false
+	if err := fetchJSON(p, cred, cred.origin+"/api/v1/adapter/user/wallets", &wallets); err != nil {
+		return acct, walletsResponse{}, nil
 	}
-	return u.TotalUsagePercentage, true
+	return acct, wallets, nil
 }
 
 func (p *Plugin) handleQuotaIdentifier() (any, error) {
@@ -121,116 +98,47 @@ func (p *Plugin) handleQuotaFetch(raw []byte) (any, error) {
 	if planName == "" {
 		planName = "千问办公"
 	}
-	usedPct, hasPct := fetchUsagePercentage(p, cred)
-	remainingFrac := 0.0
-	desc := fmt.Sprintf("剩余 %.2f", acct.Data.Quota.Remaining)
-	if hasPct {
-		remainingFrac = 1 - usedPct/100
-		if remainingFrac < 0 {
-			remainingFrac = 0
-		}
-		desc = fmt.Sprintf("剩余 %.2f · 已用 %.2f%%", acct.Data.Quota.Remaining, usedPct)
-	} else {
-		b := loadBaseline()
-		peak := peakOf(b, req.AuthID+":total", acct.Data.Quota.Remaining)
-		remainingFrac = fraction(acct.Data.Quota.Remaining, peak)
-		raw, _ := json.MarshalIndent(b, "", "  ")
-		_ = os.WriteFile(baselinePath(), raw, 0o644)
-		desc = fmt.Sprintf("剩余 %.2f（按峰值估算）", acct.Data.Quota.Remaining)
-	}
-	groups := []pluginapi.QuotaGroup{{
-		DisplayName: "总额度",
-		Buckets: []pluginapi.QuotaBucket{{
-			Window:            "总额度",
-			RemainingFraction: math.Round(remainingFrac*10000) / 10000,
-			Description:       desc,
-		}},
-	}}
-	summary := []pluginapi.QuotaMetric{
-		{Key: "monthly", Label: "月度额度", Value: math.Round(wallets.Data.MonthlyCredits.TotalBalance*100) / 100, Format: "number"},
-		{Key: "longterm", Label: "长期额度", Value: math.Round(wallets.Data.LongtermCredits.TotalBalance*100) / 100, Format: "number"},
-		{Key: "daily", Label: "每日额度", Value: math.Round(wallets.Data.DailyCredits.TotalBalance*100) / 100, Format: "number"},
-	}
 	return pluginapi.QuotaFetchResponse{
 		Subscription: &pluginapi.QuotaSubscription{Plan: planName, TierName: planName},
-		Summary:      summary,
-		Groups:       groups,
+		Summary:      quotaSummary(acct, wallets),
 	}, nil
 }
 
-type baselineFile struct {
-	Peaks map[string]float64 `json:"peaks"`
+func walletQuotaShares(wallets walletsResponse) (monthly, longterm *float64) {
+	monthlyBalance := wallets.Data.MonthlyCredits.TotalBalance
+	longtermBalance := wallets.Data.LongtermCredits.TotalBalance
+	if monthlyBalance == nil || longtermBalance == nil || *monthlyBalance < 0 || *longtermBalance < 0 {
+		return nil, nil
+	}
+	twoTierBalance := *monthlyBalance + *longtermBalance
+	if twoTierBalance <= 0 {
+		return nil, nil
+	}
+	monthlyBasisPoints := math.Round(*monthlyBalance / twoTierBalance * 10000)
+	monthlyShare := monthlyBasisPoints / 100
+	longtermShare := (10000 - monthlyBasisPoints) / 100
+	return &monthlyShare, &longtermShare
 }
 
-func baselinePath() string {
-	dir := filepath.Join(os.Getenv("LOCALAPPDATA"), "cpa-plugin-qwenwork")
-	_ = os.MkdirAll(dir, 0o755)
-	return filepath.Join(dir, "quota-baseline.json")
-}
-
-func loadBaseline() baselineFile {
-	b := baselineFile{Peaks: map[string]float64{}}
-	if raw, err := os.ReadFile(baselinePath()); err == nil {
-		_ = json.Unmarshal(raw, &b)
-	}
-	if b.Peaks == nil {
-		b.Peaks = map[string]float64{}
-	}
-	return b
-}
-
-func peakOf(b baselineFile, key string, value float64) float64 {
-	p := b.Peaks[key]
-	if value > p {
-		p = value
-	}
-	b.Peaks[key] = p
-	return p
-}
-
-func fraction(value, peak float64) float64 {
-	if peak <= 0 {
-		return 0
-	}
-	f := value / peak
-	if f < 0 {
-		f = 0
-	}
-	if f > 1 {
-		f = 1
-	}
-	return math.Round(f*10000) / 10000
-}
-
-func buildQuotaGroups(p *Plugin, authID string, remaining float64, wallets walletsResponse) []pluginapi.QuotaGroup {
-	b := loadBaseline()
-	defer func() {
-		raw, _ := json.MarshalIndent(b, "", "  ")
-		_ = os.WriteFile(baselinePath(), raw, 0o644)
-	}()
-	type tier struct {
-		name  string
-		value float64
-	}
-	tiers := []tier{
-		{"总额度", remaining},
-		{"月度", wallets.Data.MonthlyCredits.TotalBalance},
-		{"长期", wallets.Data.LongtermCredits.TotalBalance},
-	}
-	if wallets.Data.DailyCredits.TotalBalance > 0 {
-		tiers = append(tiers, tier{"每日", wallets.Data.DailyCredits.TotalBalance})
-	}
-	buckets := make([]pluginapi.QuotaBucket, 0, len(tiers))
-	for _, t := range tiers {
-		key := authID + ":" + t.name
-		peak := peakOf(b, key, t.value)
-		buckets = append(buckets, pluginapi.QuotaBucket{
-			Window:            t.name,
-			RemainingFraction: fraction(t.value, peak),
-			Description:       fmt.Sprintf("剩余 %.2f", t.value),
+func quotaSummary(acct accountContext, wallets walletsResponse) []pluginapi.QuotaMetric {
+	summary := make([]pluginapi.QuotaMetric, 0, 5)
+	appendPoints := func(key, label string, balance, share *float64) {
+		if balance == nil {
+			return
+		}
+		unit := "积分"
+		if share != nil {
+			unit = fmt.Sprintf("积分 · 占两档余额 %.2f%%", *share)
+		}
+		summary = append(summary, pluginapi.QuotaMetric{
+			Key: key, Label: label, Value: math.Round(*balance*100) / 100, Unit: unit, Format: "number",
 		})
 	}
-	return []pluginapi.QuotaGroup{{DisplayName: "额度档位", Buckets: buckets}}
+	monthlyShare, longtermShare := walletQuotaShares(wallets)
+	appendPoints("monthly", "月度额度", wallets.Data.MonthlyCredits.TotalBalance, monthlyShare)
+	appendPoints("longterm", "长期额度", wallets.Data.LongtermCredits.TotalBalance, longtermShare)
+	appendPoints("remaining", "可用总额", acct.Data.Quota.Remaining, nil)
+	appendPoints("total", "总额度", acct.Data.Quota.Total, nil)
+	appendPoints("daily", "每日额度", wallets.Data.DailyCredits.TotalBalance, nil)
+	return summary
 }
-
-

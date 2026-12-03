@@ -11,10 +11,9 @@ import (
 	"github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginapi"
 )
 
-const (
-	ProviderID = "qwenwork"
-	Version    = "0.2.1"
-)
+const ProviderID = "qwenwork"
+
+var Version = "0.2.1"
 
 type HostCallFunc func(method string, payload []byte) ([]byte, error)
 
