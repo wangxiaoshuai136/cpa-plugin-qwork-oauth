@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -88,11 +87,7 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 			t.Setenv("LOCALAPPDATA", cacheDir)
 			t.Setenv("XDG_CACHE_HOME", cacheDir)
 			t.Setenv("HOME", cacheDir)
-			baselineDir := filepath.Join(cacheDir, "cpa-plugin-qwenwork")
-			if err := os.MkdirAll(baselineDir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(baselineDir, "quota-baseline.json"), []byte(`{"peaks":{"fixture:月度":100,"fixture:长期":2000}}`), 0o644); err != nil {
+			if err := os.WriteFile(baselinePath(), []byte(`{"peaks":{"fixture:月度":100,"fixture:长期":2000}}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
