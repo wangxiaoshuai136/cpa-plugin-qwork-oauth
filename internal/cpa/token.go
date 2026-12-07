@@ -25,26 +25,27 @@ const (
 
 // credentialFile is the on-disk shape shared with the host auth store.
 type credentialFile struct {
-	Type             string `json:"type"`
-	Provider         string `json:"provider"`
-	OAuthProvider    string `json:"oauth_provider"`
-	AuthKind         string `json:"auth_kind"`
-	AccountID        string `json:"account_id"`
-	Disabled         bool   `json:"disabled"`
-	UpdatedAt        string `json:"updated_at"`
-	Token            string `json:"token"`
-	RefreshToken     string `json:"refresh_token"`
-	ExpiresAt        string `json:"expires_at"`
-	RefreshExpiresAt string `json:"refresh_token_expires_at"`
-	MachineID        string `json:"machine_id"`
-	UID              string `json:"uid"`
-	Label            string `json:"label"`
-	Name             string `json:"name"`
-	DisplayName      string `json:"display_name"`
-	KeySource        string `json:"key_source"`
-	Note             string `json:"note"`
-	AuthDir          string `json:"auth_dir"`
-	Origin           string `json:"origin"`
+	Type             string   `json:"type"`
+	Provider         string   `json:"provider"`
+	OAuthProvider    string   `json:"oauth_provider"`
+	AuthKind         string   `json:"auth_kind"`
+	AccountID        string   `json:"account_id"`
+	Disabled         bool     `json:"disabled"`
+	ExcludedModels   []string `json:"excluded_models,omitempty"`
+	UpdatedAt        string   `json:"updated_at"`
+	Token            string   `json:"token"`
+	RefreshToken     string   `json:"refresh_token"`
+	ExpiresAt        string   `json:"expires_at"`
+	RefreshExpiresAt string   `json:"refresh_token_expires_at"`
+	MachineID        string   `json:"machine_id"`
+	UID              string   `json:"uid"`
+	Label            string   `json:"label"`
+	Name             string   `json:"name"`
+	DisplayName      string   `json:"display_name"`
+	KeySource        string   `json:"key_source"`
+	Note             string   `json:"note"`
+	AuthDir          string   `json:"auth_dir"`
+	Origin           string   `json:"origin"`
 }
 
 type credential struct {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 
 	"github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginabi"
@@ -13,7 +12,7 @@ import (
 
 const ProviderID = "qwenwork"
 
-var Version = "0.2.8"
+var Version = "0.2.9"
 
 type HostCallFunc func(method string, payload []byte) ([]byte, error)
 
@@ -115,8 +114,10 @@ func (p *Plugin) HandleMethod(method string, raw []byte) (any, error) {
 		return p.handleAuthLoginStart(raw)
 	case pluginabi.MethodAuthLoginPoll:
 		return p.handleAuthLoginPoll(raw)
-	case pluginabi.MethodModelStatic, pluginabi.MethodModelForAuth:
+	case pluginabi.MethodModelStatic:
 		return p.handleModelStatic(raw)
+	case pluginabi.MethodModelForAuth:
+		return p.handleModelForAuth(raw)
 	case pluginabi.MethodExecutorIdentifier:
 		return rpcIdentifierResponse{Identifier: ProviderID, Identifiers: []string{ProviderID}}, nil
 	case pluginabi.MethodExecutorExecute:
@@ -171,7 +172,7 @@ func (p *Plugin) handleRegister(raw []byte) (any, error) {
 			ModelProvider:         true,
 			AuthProvider:          true,
 			Executor:              true,
-			ExecutorModelScope:    pluginapi.ExecutorModelScopeStatic,
+			ExecutorModelScope:    pluginapi.ExecutorModelScopeOAuth,
 			ExecutorInputFormats:  []string{"chat-completions"},
 			ExecutorOutputFormats: []string{"chat-completions"},
 			QuotaProvider:         true,
@@ -181,6 +182,5 @@ func (p *Plugin) handleRegister(raw []byte) (any, error) {
 }
 
 func (p *Plugin) handleModelStatic(raw []byte) (any, error) {
-	prefix := strings.Trim(strings.TrimSpace(p.Config().ModelPrefix), "/")
-	return pluginapi.ModelResponse{Provider: ProviderID, Models: StaticModels(prefix)}, nil
+	return pluginapi.ModelResponse{Provider: ProviderID, Models: []pluginapi.ModelInfo{}}, nil
 }

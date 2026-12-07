@@ -1,12 +1,17 @@
 package cpa
 
-import "github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginapi"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/wenbaolu6666-design/cpa-plugin-qwenwork/internal/pluginapi"
+)
 
 type modelDef struct {
-	ID       string
-	Name     string
-	Desc     string
-	Vision   bool
+	ID        string
+	Name      string
+	Desc      string
+	Vision    bool
 	Reasoning bool
 }
 
@@ -57,6 +62,80 @@ func StaticModels(prefix string) []pluginapi.ModelInfo {
 		})
 	}
 	return out
+}
+
+func (p *Plugin) handleModelForAuth(raw []byte) (any, error) {
+	var req pluginapi.AuthModelRequest
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &req); err != nil {
+			return nil, err
+		}
+	}
+
+	var doc credentialFile
+	if len(req.StorageJSON) > 0 {
+		_ = json.Unmarshal(req.StorageJSON, &doc)
+	}
+	metadataDisabled, _ := req.Metadata["disabled"].(bool)
+	if doc.Disabled || metadataDisabled {
+		return pluginapi.ModelResponse{Provider: ProviderID, Models: []pluginapi.ModelInfo{}}, nil
+	}
+
+	rules := append([]string{}, req.Host.ExcludedModels[ProviderID]...)
+	rules = append(rules, doc.ExcludedModels...)
+	prefix := strings.Trim(strings.TrimSpace(p.Config().ModelPrefix), "/")
+	allModels := StaticModels(prefix)
+	models := make([]pluginapi.ModelInfo, 0, len(allModels))
+	for _, model := range allModels {
+		if !modelMatchesAnyRule(model, rules) {
+			models = append(models, model)
+		}
+	}
+	return pluginapi.ModelResponse{Provider: ProviderID, Models: models}, nil
+}
+
+func modelMatchesAnyRule(model pluginapi.ModelInfo, rules []string) bool {
+	for _, rule := range rules {
+		if matchesModelPattern(model.ID, rule) || matchesModelPattern(model.Name, rule) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesModelPattern(value, pattern string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	pattern = strings.ToLower(strings.TrimSpace(pattern))
+	if pattern == "" || pattern == "null" {
+		return false
+	}
+	if !strings.Contains(pattern, "*") {
+		return value == pattern
+	}
+	parts := strings.Split(pattern, "*")
+	if prefix := parts[0]; prefix != "" {
+		if !strings.HasPrefix(value, prefix) {
+			return false
+		}
+		value = value[len(prefix):]
+	}
+	if suffix := parts[len(parts)-1]; suffix != "" {
+		if !strings.HasSuffix(value, suffix) {
+			return false
+		}
+		value = value[:len(value)-len(suffix)]
+	}
+	for _, part := range parts[1 : len(parts)-1] {
+		if part == "" {
+			continue
+		}
+		index := strings.Index(value, part)
+		if index < 0 {
+			return false
+		}
+		value = value[index+len(part):]
+	}
+	return true
 }
 
 func IsKnownModel(id string, prefix string) bool {
