@@ -29,6 +29,57 @@ type rpcExecutorStreamResponse struct {
 	Headers http.Header `json:"headers,omitempty"`
 }
 
+// normalizeResponseModel rewrites the top-level model in an OpenAI-compatible
+// response to the actual base model while leaving the request and route model
+// identifiers untouched.
+func normalizeResponseModel(payload []byte, model string) []byte {
+	if model == "" || len(payload) == 0 {
+		return payload
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(payload, &obj) != nil || obj == nil {
+		return payload
+	}
+	encoded, err := json.Marshal(model)
+	if err != nil {
+		return payload
+	}
+	obj["model"] = encoded
+	updated, err := json.Marshal(obj)
+	if err != nil {
+		return payload
+	}
+	return updated
+}
+
+// normalizeSSELineResponseModel rewrites JSON data events only. Comments,
+// keep-alives, and the terminal [DONE] event pass through unchanged.
+func normalizeSSELineResponseModel(line []byte, model string) []byte {
+	if model == "" || len(line) == 0 {
+		return line
+	}
+	trimmed := bytes.TrimSpace(line)
+	payload, ok := bytes.CutPrefix(trimmed, []byte("data:"))
+	if !ok {
+		return line
+	}
+	jsonPart := bytes.TrimSpace(payload)
+	if len(jsonPart) == 0 || jsonPart[0] != '{' {
+		return line
+	}
+	updated := normalizeResponseModel(jsonPart, model)
+	if bytes.Equal(updated, jsonPart) {
+		return line
+	}
+	ending := []byte{}
+	if bytes.HasSuffix(line, []byte("\r\n")) {
+		ending = []byte("\r\n")
+	} else if bytes.HasSuffix(line, []byte("\n")) {
+		ending = []byte("\n")
+	}
+	return append(append([]byte("data: "), updated...), ending...)
+}
+
 func (p *Plugin) upstream(model string, payload []byte, stream bool, storageJSON []byte) (*http.Response, error) {
 	cfg := p.Config()
 	clean := CleanModelName(model, cfg.ModelPrefix)
@@ -112,6 +163,7 @@ func (p *Plugin) handleExecute(raw []byte) (any, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, pluginabi.NewError("upstream_error", truncate(string(body), 600), resp.StatusCode)
 	}
+	body = normalizeResponseModel(body, CleanModelName(req.Model, p.Config().ModelPrefix))
 	headers := http.Header{}
 	if ct := resp.Header.Get("content-type"); ct != "" {
 		headers.Set("content-type", ct)
@@ -146,12 +198,14 @@ func (p *Plugin) handleExecuteStream(raw []byte) (any, error) {
 	if streamID == "" {
 		streamID = newUUID()
 	}
+	responseModel := CleanModelName(req.Model, p.Config().ModelPrefix)
 	go func() {
 		defer resp.Body.Close()
 		reader := bufio.NewReaderSize(resp.Body, 32*1024)
 		for {
 			line, err := reader.ReadBytes('\n')
 			if len(line) > 0 {
+				line = normalizeSSELineResponseModel(line, responseModel)
 				if emitErr := p.emitStreamChunk(streamID, line); emitErr != nil {
 					_ = p.closeStream(streamID, emitErr)
 					return
@@ -169,6 +223,3 @@ func (p *Plugin) handleExecuteStream(raw []byte) (any, error) {
 	}()
 	return rpcExecutorStreamResponse{Headers: headers}, nil
 }
-
-
-
