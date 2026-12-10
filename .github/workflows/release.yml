@@ -28,7 +28,7 @@ jobs:
       matrix:
         include:
           - { goos: darwin, goarch: amd64, os: macos-15-intel, ext: .dylib }
-          - { goos: darwin, goarch: arm64, os: macos-latest, ext: .dylib }
+          - { goos: darwin, goarch: arm64, os: macos-15-intel, ext: .dylib }
           - { goos: linux, goarch: amd64, os: ubuntu-24.04, ext: .so }
           - { goos: linux, goarch: arm64, os: ubuntu-24.04, ext: .so }
           - { goos: windows, goarch: amd64, os: ubuntu-24.04, ext: .dll }
@@ -97,6 +97,12 @@ jobs:
           if [ "${{ matrix.goos }}" = "darwin" ]; then
             export MACOSX_DEPLOYMENT_TARGET="13.0"
             ARCH=${{ matrix.goarch == 'amd64' && 'x86_64' || 'arm64' }}
+            if [ "${{ matrix.goarch }}" = "arm64" ]; then
+              WRAPPER="${RUNNER_TEMP}/clang-arm64"
+              printf '#!/bin/sh\nexec clang -arch arm64 "$@"\n' > "$WRAPPER"
+              chmod +x "$WRAPPER"
+              export CC="$WRAPPER"
+            fi
             export CGO_CFLAGS="-O2 -mmacosx-version-min=13.0 -arch ${ARCH}"
             export CGO_LDFLAGS="-mmacosx-version-min=13.0 -arch ${ARCH}"
           elif [ "${{ matrix.goos }}" = "linux" ] && [ "${{ matrix.goarch }}" = "arm64" ]; then
