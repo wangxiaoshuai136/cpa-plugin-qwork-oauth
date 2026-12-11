@@ -3,6 +3,7 @@ package cpa
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -84,6 +85,10 @@ func (p *Plugin) closeStream(streamID string, streamErr error) error {
 	req := map[string]any{"stream_id": streamID}
 	if streamErr != nil {
 		req["error"] = streamErr.Error()
+		var detail *pluginabi.Error
+		if errors.As(streamErr, &detail) && detail != nil {
+			req["error_detail"] = detail
+		}
 	}
 	_, err := p.callHost(pluginabi.MethodHostStreamClose, req)
 	return err

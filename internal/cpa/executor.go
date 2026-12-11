@@ -163,6 +163,12 @@ func (p *Plugin) handleExecute(raw []byte) (any, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, pluginabi.NewError("upstream_error", truncate(string(body), 600), resp.StatusCode)
 	}
+	body, err = filterCompletionThoughts(body)
+	if err != nil {
+		outputErr := pluginabi.NewError("upstream_invalid_output", err.Error(), http.StatusBadGateway)
+		outputErr.Retryable = true
+		return nil, outputErr
+	}
 	body = normalizeResponseModel(body, CleanModelName(req.Model, p.Config().ModelPrefix))
 	headers := http.Header{}
 	if ct := resp.Header.Get("content-type"); ct != "" {
@@ -202,16 +208,33 @@ func (p *Plugin) handleExecuteStream(raw []byte) (any, error) {
 	go func() {
 		defer resp.Body.Close()
 		reader := bufio.NewReaderSize(resp.Body, 32*1024)
+		filter := newThoughtFilter()
 		for {
 			line, err := reader.ReadBytes('\n')
 			if len(line) > 0 {
-				line = normalizeSSELineResponseModel(line, responseModel)
-				if emitErr := p.emitStreamChunk(streamID, line); emitErr != nil {
-					_ = p.closeStream(streamID, emitErr)
+				filtered, filterErr := filter.filterSSELine(line)
+				if filterErr != nil {
+					outputErr := pluginabi.NewError("upstream_invalid_output", filterErr.Error(), http.StatusBadGateway)
+					outputErr.Retryable = true
+					_ = p.closeStream(streamID, outputErr)
 					return
+				}
+				for _, chunk := range filtered {
+					chunk = normalizeSSELineResponseModel(chunk, responseModel)
+					if emitErr := p.emitStreamChunk(streamID, chunk); emitErr != nil {
+						_ = p.closeStream(streamID, emitErr)
+						return
+					}
 				}
 			}
 			if err != nil {
+				if pending := filter.flushSSEChunk(); len(pending) > 0 {
+					pending = normalizeSSELineResponseModel(pending, responseModel)
+					if emitErr := p.emitStreamChunk(streamID, pending); emitErr != nil {
+						_ = p.closeStream(streamID, emitErr)
+						return
+					}
+				}
 				if err != io.EOF {
 					_ = p.closeStream(streamID, err)
 				} else {
