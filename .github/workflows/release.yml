@@ -12,12 +12,16 @@ on:
         description: "Release tag (e.g. v0.2.0)"
         required: true
         default: "v0.2.0"
+      build_only:
+        description: "Build release archives without publishing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 env:
-  PLUGIN_ID: qwenwork
+  PLUGIN_ID: qwork-oauth
 
 jobs:
   build:
@@ -122,11 +126,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: "qwenwork_*_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
+          path: "${{ env.PLUGIN_ID }}_*_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
 
   release:
     name: Publish GitHub Release
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && !inputs.build_only)
     needs: build
     runs-on: ubuntu-latest
     permissions:

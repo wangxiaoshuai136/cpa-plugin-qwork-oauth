@@ -1,5 +1,10 @@
 # 更新日志
 
+## v0.2.12 - 2026-12-11
+
+- 插件页显示「QWenwork OAuth」，OAuth 登录页显示「Qwenwork OAuth」，安装 ID 改为 `qwork-oauth`。
+- 现有 `qwenwork` 凭证、筛选标签和模型前缀可继续使用。已有安装需将插件配置迁至新 ID。
+
 ## v0.2.11 - 2026-12-11
 
 - **修复问题**：流式和非流式响应统一过滤思考标签。开头的 `<think>...</think>` 块转入 `reasoning_content`，孤立的 `</think>` 污染返回可重试的 502，避免碎句进入 Codex 正文；保留正文中的字面标签、多 choice 和工具调用。
