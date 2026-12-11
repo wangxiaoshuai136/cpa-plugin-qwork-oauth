@@ -72,6 +72,14 @@ func (s *thoughtSplitter) feed(input string) []thoughtPiece {
 			if isTagPrefix(trimmed, thinkOpen, thinkClose) {
 				return out
 			}
+			if strings.HasPrefix(trimmed, "<") {
+				s.decided = true
+				continue
+			}
+			if strings.Contains(trimmed, "<tool_call") || strings.Contains(trimmed, "<invoke") || strings.Contains(trimmed, "<function_calls") || strings.Contains(trimmed, "<function=") {
+				s.decided = true
+				continue
+			}
 			if end := strings.Index(trimmed, thinkClose); end >= 0 {
 				if looksCodeLike(trimmed[:end]) {
 					s.decided = true

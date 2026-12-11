@@ -276,6 +276,20 @@ func TestThoughtFilterPreservesExistingReasoningAndToolCalls(t *testing.T) {
 	}
 }
 
+func TestThoughtFilterToolCallAtStartPassThrough(t *testing.T) {
+	filter := newThoughtFilter()
+	content := `<tool_call>{"name":"fs_read","arguments":{"path":"README.md"}}</tool_call>`
+	line := []byte(`data: {"choices":[{"delta":{"content":` + fmt.Sprintf("%q", content) + `}}]}`)
+	lines, err := filter.filterSSELine(line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, reasoning := decodeThoughtSSE(t, lines[0])
+	if text != content || reasoning != "" {
+		t.Fatalf("text=%q reasoning=%q", text, reasoning)
+	}
+}
+
 func TestThoughtFilterPreservesCRLF(t *testing.T) {
 	filter := newThoughtFilter()
 	lines, err := filter.filterSSELine([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"<think>hidden</think>ok\"}}]}\r\n"))
