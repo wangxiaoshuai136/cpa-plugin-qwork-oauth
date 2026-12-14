@@ -19,7 +19,7 @@
 | `auth_provider` | `auth.identifier`、`auth.parse`、`auth.login.start/poll`、`auth.refresh` |
 | `executor` | `executor.identifier`、`executor.execute`、`executor.execute_stream` |
 | `quota_provider` | `quota.identifier/describe/fetch` |
-| `management_api` | `plugin.management.register/handle`，暴露 `/panel` 与 `/icon.png` |
+| `management_api` | `plugin.management.register/handle`，保留管理状态接口与 `/icon.png`，不注册前端页面 |
 
 ## 3. 鉴权模型
 
@@ -71,14 +71,14 @@ executor.request
 
 个人免费版 `quota.total/used` 为 `null`，各档上限不可用。钱包字段缺失或两档余额均为零时，省略余额占比。
 
-## 6. 管理面板
+## 6. 管理接口
 
-`management_api` 注册两个 resource 路由：
+`management_api` 不再注册前端页面或菜单，只保留以下路由：
 
-- `/v0/resource/plugins/qwenwork/panel`：服务端渲染的 HTML，展示账号、三档额度、模型列表；
-- `/v0/resource/plugins/qwenwork/icon.png`：128×128 圆角图标（内核插件 logo 只接受 http(s) URL）。
+- `/v0/management/qwenwork/api/state`：账号、额度和模型状态 JSON，经过 CPA 管理密钥鉴权；
+- `/v0/resource/plugins/qwork-oauth/icon.png`：128×128 圆角图标（内核插件 logo 只接受 http(s) URL）。
 
-面板不经过管理密钥鉴权，但只在 CPA 本机监听地址上可访问。
+OAuth、账号管理、额度查询、模型列表与执行链路均不依赖被移除的页面。
 
 ## 7. 失败与重试
 
@@ -98,7 +98,7 @@ internal/cpa/auth.go          OAuth 设备码、解析、刷新
 internal/cpa/token.go         DPAPI 解密、换票、缓存
 internal/cpa/executor.go      chat-completions 执行与流式
 internal/cpa/quota.go         额度查询
-internal/cpa/panel.go         管理面板与图标路由
+internal/cpa/panel.go         管理状态接口与图标路由
 internal/pluginabi            宿主 ABI 常量
 internal/pluginapi            宿主 RPC 类型
 ```

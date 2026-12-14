@@ -21,7 +21,7 @@
   <a href="https://github.com/router-for-me/CLIProxyAPI-Plugins-Store/pull/405">插件库 PR</a>
 </p>
 
-千问办公没有公开的模型 API，也没有可以长期保存的厂商 Key：它用 OAuth 登录，再按需换取 2 小时有效的 MaaS 临时票。QWork OAuth 复现了这套链路，把 14 个模型以 OpenAI 兼容的形式接进 CPA，并提供额度查询和账号面板。
+千问办公没有公开的模型 API，也没有可以长期保存的厂商 Key：它用 OAuth 登录，再按需换取 2 小时有效的 MaaS 临时票。QWork OAuth 复现了这套链路，把 14 个模型以 OpenAI 兼容的形式接进 CPA，并提供额度查询、账号管理和鉴权状态接口。
 
 > [!WARNING]
 > 本项目仅供学习与技术交流。请使用你自己有权使用的账号，遵守千问办公的服务条款。项目与阿里、通义千问无隶属关系，使用后果由使用者自行承担。
@@ -34,7 +34,7 @@
 | `auth_provider` | OAuth 设备码登录（PKCE）+ 本机客户端登录态导入，支持多账号 |
 | `executor` | `chat-completions`：SSE 流式、工具调用、图片输入 |
 | `quota_provider` | 套餐与额度：可用总额、月度和长期余额占比、每日余额 |
-| `management_api` | 静态面板页 + 鉴权数据接口 `/v0/management/qwenwork/api/state` |
+| `management_api` | 鉴权状态接口 `/v0/management/qwenwork/api/state` + 图标资源（不注册前端页面） |
 
 Responses 与 Anthropic Messages 由 CPA 内核转换，插件只实现 `chat-completions`。
 
@@ -74,7 +74,7 @@ plugins:
 | `auth_dir` | `%APPDATA%\QwenWorkCN` | 千问办公客户端登录态目录 |
 | `model_prefix` | `qwenwork` | 模型名前缀；留空则用原始 ID |
 | `base_url` | 空 | 覆盖换票返回的 MaaS 地址，一般不用填 |
-| `public_base_url` | `http://127.0.0.1:8317` | CPA 核心地址，用于生成面板/图标链接 |
+| `public_base_url` | `http://127.0.0.1:8317` | 兼容保留字段；当前版本不再提供内置前端页面 |
 
 ## 登录与授权
 
@@ -135,9 +135,9 @@ plugins:
 - **每月订阅积分和其他积分**以带进度条的额度行显示。接口里的 `longterm_credits` 对应客户端的“其他积分”，不是长期订阅额度。进度条显示每档相对历史观察峰值的剩余比例，月度未消耗时保持 100%，其他积分随消耗下降。上游没有每档上限，因此百分比按本机观察峰值估算。
 - **每日额度**单独显示余额。个人免费版上游未提供两档上限，各档已用和剩余容量百分比无法计算。
 
-## 管理面板
+## 管理接口
 
-插件卡片上的「千问办公」按钮打开静态面板页（`/v0/resource/plugins/qwenwork/panel`）。页面本身不含任何数据，所有账号/额度信息通过 `/v0/management/qwenwork/api/state` 读取，需要 CPA 管理密钥；页面会复用同源已保存的 `cli-proxy-auth`/`managementKey`，也可以在页面上手动填写。
+插件不注册前端页面或菜单入口。账号、额度和模型状态仍通过 `/v0/management/qwenwork/api/state` 提供，需要 CPA 管理密钥；图标资源仍保留在 `/v0/resource/plugins/qwork-oauth/icon.png`。移除页面不影响 OAuth 登录、账号管理、额度查询、模型列表与模型调用。
 
 ## 构建
 
