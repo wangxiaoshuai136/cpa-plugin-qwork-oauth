@@ -25,6 +25,8 @@ type accountContext struct {
 		Quota struct {
 			Remaining *float64 `json:"remaining"`
 			Total     *float64 `json:"total"`
+			Used      *float64 `json:"used"`
+			Exceeded  bool     `json:"exceeded"`
 		} `json:"quota"`
 	} `json:"data"`
 }
@@ -112,7 +114,12 @@ func (p *Plugin) handleQuotaFetch(raw []byte) (any, error) {
 	if planName == "" {
 		planName = "千问办公"
 	}
-	groups := quotaGroups(req.AuthID, acct, wallets)
+	var groups []pluginapi.QuotaGroup
+	if hasSharedAccountQuota(acct, wallets) {
+		groups = sharedAccountQuotaGroups(acct, wallets)
+	} else {
+		groups = quotaGroups(req.AuthID, acct, wallets)
+	}
 	var summary []pluginapi.QuotaMetric
 	if len(groups) == 0 {
 		summary = fallbackQuotaSummary(acct)
@@ -206,6 +213,42 @@ func walletRemaining(authID string, wallets walletsResponse) (monthly, other *fl
 	raw, _ := json.MarshalIndent(baseline, "", "  ")
 	_ = os.WriteFile(baselinePath(), raw, 0o644)
 	return &monthlyValue, &otherValue
+}
+
+func hasPositiveWalletBalance(balance walletBalance) bool {
+	return balance.TotalBalance != nil && *balance.TotalBalance > 0
+}
+
+// Enterprise/team accounts can expose a shared quota pool in account-context
+// while their personal wallet balances remain at zero.
+func hasSharedAccountQuota(acct accountContext, wallets walletsResponse) bool {
+	quota := acct.Data.Quota
+	if quota.Total == nil || *quota.Total <= 0 || quota.Remaining == nil {
+		return false
+	}
+	balances := wallets.Data
+	return !hasPositiveWalletBalance(balances.DailyCredits) &&
+		!hasPositiveWalletBalance(balances.MonthlyCredits) &&
+		!hasPositiveWalletBalance(balances.LongtermCredits)
+}
+
+func sharedAccountQuotaGroups(acct accountContext, wallets walletsResponse) []pluginapi.QuotaGroup {
+	remaining := math.Max(0, *acct.Data.Quota.Remaining)
+	total := *acct.Data.Quota.Total
+	remainingFraction := fraction(remaining, total)
+	if acct.Data.Quota.Exceeded {
+		remainingFraction = 0
+	}
+	description := fmt.Sprintf("企业共享余额 %.2f 积分 · 总额 %.2f", remaining, total)
+	if used := acct.Data.Quota.Used; used != nil {
+		description = fmt.Sprintf("企业共享余额 %.2f 积分 · 总额 %.2f · 个人已用 %.2f", remaining, total, *used)
+	}
+	return []pluginapi.QuotaGroup{{Buckets: []pluginapi.QuotaBucket{{
+		Window:            "月度订阅积分",
+		RemainingFraction: remainingFraction,
+		ResetTime:         resolveMonthlyResetTime(acct, wallets, time.Now()),
+		Description:       description,
+	}}}}
 }
 
 func quotaGroups(authID string, acct accountContext, wallets walletsResponse) []pluginapi.QuotaGroup {

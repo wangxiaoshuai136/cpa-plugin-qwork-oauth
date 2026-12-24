@@ -23,6 +23,7 @@ type quotaBucketExpectation struct {
 
 func TestQuotaFetchWalletShares(t *testing.T) {
 	futureValidTo := time.Now().Add(15 * 24 * time.Hour).In(time.FixedZone("CST", 8*3600)).Truncate(time.Second).Format(time.RFC3339)
+	futureDueDate := time.Now().Add(30 * 24 * time.Hour).In(time.FixedZone("CST", 8*3600)).Truncate(time.Second).Format(time.RFC3339)
 	testCases := []struct {
 		name         string
 		account      string
@@ -31,6 +32,33 @@ func TestQuotaFetchWalletShares(t *testing.T) {
 		wantSummary  []pluginapi.QuotaMetric
 		wantBuckets  []quotaBucketExpectation
 	}{
+		{
+			name:        "enterprise shared pool overrides zero personal wallet balances",
+			account:     `{"data":{"plan":{"name":"企业基础版","user_type":"enterprise","is_personal_version":false,"next_due_date":"` + futureDueDate + `"},"quota":{"remaining":832263.196,"total":1000000,"used":946.7,"exceeded":false}}}`,
+			wallets:     `{"data":{"active_wallets":{"wallets":[]},"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":0},"daily_credits":{"total_balance":0}}}`,
+			wantSummary: nil,
+			wantBuckets: []quotaBucketExpectation{
+				{window: "月度订阅积分", description: "企业共享余额 832263.20 积分 · 总额 1000000.00 · 个人已用 946.70", fraction: 0.8323, resetTime: futureDueDate},
+			},
+		},
+		{
+			name:         "enterprise shared pool remains available when wallet request fails",
+			account:      `{"data":{"quota":{"remaining":60,"total":100,"used":40,"exceeded":false}}}`,
+			walletStatus: http.StatusBadGateway,
+			wantSummary:  nil,
+			wantBuckets: []quotaBucketExpectation{
+				{window: "月度订阅积分", description: "企业共享余额 60.00 积分 · 总额 100.00 · 个人已用 40.00", fraction: 0.6},
+			},
+		},
+		{
+			name:        "exceeded enterprise shared pool renders an exhausted bucket",
+			account:     `{"data":{"quota":{"remaining":0,"total":1000,"used":1000,"exceeded":true}}}`,
+			wallets:     `{"data":{"monthly_credits":{"total_balance":0},"longterm_credits":{"total_balance":0},"daily_credits":{"total_balance":0}}}`,
+			wantSummary: nil,
+			wantBuckets: []quotaBucketExpectation{
+				{window: "月度订阅积分", description: "企业共享余额 0.00 积分 · 总额 1000.00 · 个人已用 1000.00", fraction: 0},
+			},
+		},
 		{
 			name:        "free plan anchors resetTime from active_wallets and shows nonzero longterm bucket without duplicate summary",
 			account:     `{"data":{"quota":{"remaining":2075.1254,"total":null,"used":null}}}`,
